@@ -25,6 +25,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #define CUDA_CHECK(call)                                                                 \
@@ -41,8 +42,8 @@
 // Constants & AES S-Box Ground Truth (Host + Device Constant Memory)
 // ============================================================================
 
-static constexpr int MAX_GATES = 33;
-static constexpr int MAX_WIRES = 9 + MAX_GATES; // 42
+static constexpr int MAX_GATES = 36;
+static constexpr int MAX_WIRES = 9 + MAX_GATES; // 45
 static constexpr int WARPS_PER_BLOCK = 4;
 
 __constant__ uint32_t c_init_wires[9][8];   // 0 = const 1, 1..8 = x0..x7
@@ -722,6 +723,58 @@ static std::vector<GatePair> get_bp33d4_gates() {
     };
 }
 
+static std::vector<GatePair> load_ncff_gates_lsb(const std::string& path,
+                                               std::vector<int>& out_lvls) {
+    std::ifstream in(path);
+    if (!in) {
+        fprintf(stderr, "ERROR: cannot open NCFF seed %s\n", path.c_str());
+        std::exit(1);
+    }
+    std::unordered_map<std::string, uint64_t> mask;
+    std::unordered_map<std::string, int> adep;
+    // Support both U0..U7 and x0..x7 (MSB-first -> search_cuda LSB-first bits 1..8)
+    for (int i = 0; i < 8; ++i) {
+        mask["U" + std::to_string(i)] = 1ULL << (1 + (7 - i));
+        adep["U" + std::to_string(i)] = 0;
+        mask["x" + std::to_string(i)] = 1ULL << (1 + (7 - i));
+        adep["x" + std::to_string(i)] = 0;
+    }
+    std::vector<GatePair> gates;
+    out_lvls.clear();
+    std::string line;
+    bool in_slp = false;
+    while (std::getline(in, line)) {
+        auto s = line.find_first_not_of(" \t\r\n");
+        if (s == std::string::npos) continue;
+        line = line.substr(s);
+        while (!line.empty() && (line.back() == ' ' || line.back() == '\t' || line.back() == '\r' || line.back() == '\n'))
+            line.pop_back();
+        if (line == "begin SLP") { in_slp = true; continue; }
+        if (line == "end SLP") break;
+        if (!in_slp || line[0] == '%' || line[0] == '#') continue;
+        std::istringstream iss(line);
+        std::string op, out, a, b;
+        if (!(iss >> op >> out >> a >> b)) continue;
+        if (op == "XOR") {
+            mask[out] = mask[a] ^ mask[b];
+            adep[out] = std::max(adep[a], adep[b]);
+        } else if (op == "XNOR") {
+            mask[out] = mask[a] ^ mask[b] ^ 1ULL;
+            adep[out] = std::max(adep[a], adep[b]);
+        } else if (op == "AND") {
+            uint64_t l = mask[a], r = mask[b];
+            if (l > r) std::swap(l, r);
+            int idx = static_cast<int>(gates.size());
+            int d = std::max(adep[a], adep[b]) + 1;
+            gates.push_back({l, r});
+            out_lvls.push_back(d);
+            mask[out] = 1ULL << (9 + idx);
+            adep[out] = d;
+        }
+    }
+    return gates;
+}
+
 static std::vector<GatePair> delete_one_gate(const std::vector<GatePair>& seed, int drop_idx) {
     int m = static_cast<int>(seed.size());
     int bit_drop = 9 + drop_idx;
@@ -894,16 +947,16 @@ static bool verify_and_emit_witness(const std::vector<GatePair>& gates,
     f << "theorem gpuWitness_correct_lut : ∀ x : BitVec 8, gpuWitnessCircuit.eval x = aesSboxLut x := by\n"
       << "  decide +kernel\n\n";
     if (m <= 31) {
-        f << "theorem gpuWitness_breaks_mc31 : IsAesSboxWitness31 gpuWitnessCircuit :=\n"
+        f << "theorem gpuWitness_mc_le : IsAesSboxMcLe gpuWitnessCircuit " << m << " :=\n"
           << "  ⟨by decide +kernel, gpuWitness_correct_lut⟩\n\n";
     }
-    if (m <= 32 && max_d <= 4) {
-        f << "theorem gpuWitness_beats_depth4 : IsAesSboxWitness32Depth4 gpuWitnessCircuit :=\n"
+    if (max_d <= 4) {
+        f << "theorem gpuWitness_mc_depth_le : IsAesSboxMcDepthLe gpuWitnessCircuit " << m << " " << max_d << " :=\n"
           << "  ⟨by decide +kernel, by decide +kernel, gpuWitness_correct_lut⟩\n\n";
     }
     f << "#print axioms gpuWitness_stats\n#print axioms gpuWitness_correct_lut\n";
-    if (m <= 31) f << "#print axioms gpuWitness_breaks_mc31\n";
-    if (m <= 32 && max_d <= 4) f << "#print axioms gpuWitness_beats_depth4\n";
+    if (m <= 31) f << "#print axioms gpuWitness_mc_le\n";
+    if (max_d <= 4) f << "#print axioms gpuWitness_mc_depth_le\n";
     f.close();
     std::cout << "[CUDA WITNESS] Verified 256/256 (" << m << " ANDs, depth " << max_d
               << ") -> wrote " << lean_path << "\n";
@@ -911,7 +964,8 @@ static bool verify_and_emit_witness(const std::vector<GatePair>& gates,
 }
 
 int main(int argc, char** argv) {
-    std::string mode = "mc31"; // "mc31" (m=31, any depth) or "d4m32" (m=32, depth<=4)
+    std::string mode = "mc27"; // "mc27", "d3m34", "mc31", "d4m32"
+    std::string seed_ncff = "";
     int num_blocks = 360;      // 360 blocks * 4 warps = 1,440 simultaneous chains
     int epochs = 200;
     int steps_per_epoch = 64;
@@ -920,14 +974,22 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--mode" && i + 1 < argc) mode = argv[++i];
+        else if (a == "--seed-ncff" && i + 1 < argc) seed_ncff = argv[++i];
         else if (a == "--blocks" && i + 1 < argc) num_blocks = std::stoi(argv[++i]);
         else if (a == "--epochs" && i + 1 < argc) epochs = std::stoi(argv[++i]);
         else if (a == "--steps" && i + 1 < argc) steps_per_epoch = std::stoi(argv[++i]);
         else if (a == "--seed" && i + 1 < argc) base_seed = std::stoull(argv[++i]);
     }
 
-    const int m = (mode == "d4m32") ? 32 : 31;
-    const int max_depth = (mode == "d4m32") ? 4 : 0;
+    std::vector<int> base_lvls;
+    std::vector<GatePair> base_gates;
+    if (!seed_ncff.empty()) {
+        base_gates = load_ncff_gates_lsb(seed_ncff, base_lvls);
+    } else {
+        base_gates = (mode == "d4m32") ? get_bp33d4_gates() : get_bp32_gates();
+    }
+    const int m = static_cast<int>(base_gates.size()) - 1;
+    const int max_depth = (mode == "d3m34") ? 3 : (mode == "d4m32") ? 4 : 0;
     const int num_chains = num_blocks * WARPS_PER_BLOCK;
 
     cudaDeviceProp prop{};
@@ -937,7 +999,7 @@ int main(int argc, char** argv) {
               << " SMs, SM " << prop.major << "." << prop.minor << ")\n";
     std::cout << "  Mode           : " << mode << " (m=" << m
               << ", max_depth=" << (max_depth ? std::to_string(max_depth) : "unconstrained")
-              << ")\n";
+              << (seed_ncff.empty() ? "" : (", seed=" + seed_ncff)) << ")\n";
     std::cout << "  Chains         : " << num_chains << " (" << num_blocks
               << " blocks x " << WARPS_PER_BLOCK << " warps; "
               << sizeof(WarpWorkspace) * WARPS_PER_BLOCK / 1024.0 << " KB shmem/block)\n";
@@ -945,14 +1007,33 @@ int main(int argc, char** argv) {
     uint32_t h_init[9][8], h_sbox[8][8];
     init_device_tables(h_init, h_sbox);
 
-    auto base_gates = (mode == "d4m32") ? get_bp33d4_gates() : get_bp32_gates();
     std::vector<ChainState> h_chains(num_chains);
     for (int c = 0; c < num_chains; ++c) {
         int drop = c % static_cast<int>(base_gates.size());
         auto trimmed = delete_one_gate(base_gates, drop);
+        std::vector<int> trimmed_lvls;
+        if (!base_lvls.empty()) {
+            for (int k = 0; k < static_cast<int>(base_lvls.size()); ++k) {
+                if (k != drop) trimmed_lvls.push_back(base_lvls[k]);
+            }
+        }
         for (int k = 0; k < m; ++k) {
             h_chains[c].gates[k] = trimmed[k];
-            h_chains[c].allowed_mask[k] = (1ULL << (9 + k)) - 1ULL;
+            if (max_depth > 0 && !trimmed_lvls.empty()) {
+                uint64_t allow = (1ULL << 9) - 1ULL; // const 1 + x0..x7
+                int my_lvl = trimmed_lvls[k];
+                for (int j = 0; j < k; ++j) {
+                    if (trimmed_lvls[j] < my_lvl) allow |= (1ULL << (9 + j));
+                }
+                h_chains[c].allowed_mask[k] = allow;
+                h_chains[c].gates[k].lhs &= allow;
+                h_chains[c].gates[k].rhs &= allow;
+                if ((h_chains[c].gates[k].lhs & ~1ULL) == 0ULL) h_chains[c].gates[k].lhs |= (1ULL << 1);
+                if ((h_chains[c].gates[k].rhs & ~1ULL) == 0ULL) h_chains[c].gates[k].rhs |= (1ULL << 2);
+                if (h_chains[c].gates[k].lhs == h_chains[c].gates[k].rhs) h_chains[c].gates[k].rhs ^= (1ULL << 3);
+            } else {
+                h_chains[c].allowed_mask[k] = (1ULL << (9 + k)) - 1ULL;
+            }
         }
         h_chains[c].rng_state = base_seed ^ (static_cast<uint64_t>(c + 1) * 0x9E3779B97F4A7C15ULL);
         int rung = c % 32;

@@ -1,0 +1,145 @@
+%NCFF-0.1-2026 (NIST Circuit File Format)
+
+## Circuit
+begin circuit aes-invsbox-a28-ad5-g128-gd24-xx100-29
+
+  % Description: AES InvSbox, compatible with NIST-FIPS 197
+  % Tally of gates (128): 28 AND; 71 XOR; 29 XNOR
+  % Gate depth 24; AND depth 5
+
+Inputs: U0:U7
+Outputs: W0:W7
+Internal: a1:a28 t1:t92
+GateSyntax: GateName Output Inputs
+
+begin SLP
+XOR t1 U4 U7
+XOR t2 U3 U7
+XOR t3 t2 U2
+XNOR t4 U1 t1
+XNOR t5 t3 t1
+XOR t6 U4 U6
+XOR t7 t3 U1
+XNOR t8 t5 U5
+XNOR t9 t6 t4
+XOR t10 t2 U6
+XNOR t11 t10 U5
+XOR t12 t11 t3
+XNOR t13 t5 U0
+XOR t14 t7 U3
+XNOR t15 t13 t12
+XNOR t16 t9 t8
+XOR t17 t12 U7
+XOR t18 t14 t6
+XOR t19 t15 U4
+XOR t20 t14 t13
+AND a1 t13 t2
+AND a2 t4 t8
+AND a3 t9 t5
+XOR t21 a1 a2
+AND a4 U2 t12
+XNOR t22 t16 a2
+XOR t23 a3 t21
+AND a5 t11 t15
+AND a6 t10 t18
+AND a7 t10 t20
+AND a8 t7 t16
+AND a9 t17 t18
+AND a10 t20 t17
+XOR t24 a7 a9
+XNOR t25 t23 a5
+XOR t26 a6 t22
+XOR t27 a3 a10
+XNOR t28 t27 t26
+XOR t29 a4 a8
+XOR t30 t29 t21
+XNOR t31 t29 t25
+XOR t32 a8 t24
+XOR t33 t32 t26
+XNOR t34 t32 t27
+XOR t35 a6 a7
+XOR t36 t35 a10
+AND a11 t25 t28
+XOR t37 t30 a11
+XOR t38 t37 t8
+XOR t39 t38 t25
+XOR t40 t34 a11
+AND a12 t34 t38
+AND a13 t39 t40
+XOR t41 t6 a12
+XOR t42 t28 a13
+XOR t43 t9 a12
+XOR t44 t7 a12
+XOR t45 t42 U7
+XOR t46 t40 a12
+AND a14 t33 t46
+XOR t47 t42 t9
+XOR t48 t39 t46
+XNOR t49 t45 t14
+AND a15 t48 t42
+XNOR t50 t37 a15
+XNOR t51 t50 U1
+XNOR t52 t50 t19
+XOR t53 t52 t49
+XOR t54 t8 a14
+XOR t55 t54 t53
+XNOR t56 t55 U2
+XOR t57 a12 a14
+XNOR t58 t50 t14
+AND a16 t54 t43
+XOR t59 a16 t57
+AND a17 t50 t47
+AND a18 t52 t45
+XOR t60 t4 t57
+XOR t61 U6 t53
+XOR t62 t51 t53
+XOR t63 t3 t55
+XNOR t64 t7 t54
+XNOR t65 t13 t56
+XNOR t66 t15 t55
+XNOR t67 a12 t50
+XOR t68 t67 t11
+XOR t69 t67 t15
+XNOR t70 t68 t15
+XNOR t71 t68 t2
+XOR t72 t67 U2
+AND a19 t51 t61
+AND a20 t65 t68
+AND a21 t60 t44
+XOR t73 a16 a21
+XNOR t74 t19 t61
+AND a22 t64 t41
+AND a23 t58 t62
+AND a24 t49 t74
+AND a25 t63 t69
+AND a26 t72 t55
+AND a27 t56 t70
+AND a28 t66 t71
+XOR t75 a22 a21
+XOR t76 t75 a18
+XOR t77 t31 t76
+XOR t78 a17 t76
+XOR t79 a24 a20
+XOR t80 a23 a19
+XOR t81 a27 t78
+XOR t82 t80 a25
+XOR t83 t36 t81
+XOR t84 a28 t81
+XOR t85 t59 a26
+XOR t86 t43 t77
+XOR W4 t86 a26
+XOR W1 t82 t83
+XNOR W3 t85 t83
+XOR t87 t85 t78
+XOR t88 a18 t87
+XOR t89 a19 t86
+XOR W7 t79 t89
+XNOR W5 t88 t89
+XOR t90 t82 t87
+XOR t91 t24 t80
+XOR W0 t73 t91
+XNOR W2 W0 t90
+XOR t92 t75 t91
+XOR W6 t92 t84
+end SLP
+end circuit

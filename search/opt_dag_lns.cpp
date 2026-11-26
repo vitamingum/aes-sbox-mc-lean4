@@ -42,6 +42,9 @@ static inline int ctz64(uint64_t x) { return __builtin_ctzll(x); }
 // FIPS-197 AES S-box
 // ============================================================================
 static uint8_t SBOX[256];
+static uint8_t TARGET_LUT[256];
+static bool IS_INV_MODE = false;
+static std::string IN_PREF = "U", OUT_PREF = "S";
 
 static uint8_t gf_mul(uint8_t a, uint8_t b) {
     uint8_t r = 0;
@@ -67,12 +70,18 @@ static uint8_t gf_inv(uint8_t x) {
     return r;
 }
 
-static void init_aes() {
+static void init_aes(bool inv_mode) {
+    IS_INV_MODE = inv_mode;
     for (int x = 0; x < 256; ++x) {
         uint8_t inv = gf_inv((uint8_t)x);
         uint8_t y = inv;
         for (int s = 1; s <= 4; ++s) y ^= (uint8_t)((inv << s) | (inv >> (8 - s)));
         SBOX[x] = (uint8_t)(y ^ 0x63);
+    }
+    if (inv_mode) {
+        for (int x = 0; x < 256; ++x) TARGET_LUT[SBOX[x]] = (uint8_t)x;
+    } else {
+        for (int x = 0; x < 256; ++x) TARGET_LUT[x] = SBOX[x];
     }
 }
 
@@ -216,7 +225,7 @@ static bool verify_dag(DagCircuit& c) {
             uint64_t wd = (blk == 0 ? t0[w] : blk == 1 ? t1[w] : blk == 2 ? t2[w] : t3[w]);
             if ((wd >> bit) & 1ULL) y |= (uint8_t)(1 << (c.msb_first ? (7 - i) : i));
         }
-        if (y != SBOX[x]) return false;
+        if (y != TARGET_LUT[x]) return false;
     }
     c.A = nA; c.AD = mad; c.G = ng; c.GD = gd; c.XX = nX + nXN; c.nXOR = nX; c.nXNOR = nXN;
     return true;
@@ -227,19 +236,47 @@ static bool load_ncff(const std::string& path, DagCircuit& c) {
     if (!in) return false;
     std::string line;
     bool in_slp = false;
-    std::unordered_map<std::string, int> wmap;
-    for (int i = 0; i < 8; ++i) wmap["U" + std::to_string(i)] = i;
-    c.gates.clear();
+    IN_PREF = "U"; OUT_PREF = "S";
+    std::vector<std::string> slp_lines;
     while (std::getline(in, line)) {
         auto s = line.find_first_not_of(" \t\r\n");
         if (s == std::string::npos) continue;
         line = line.substr(s);
         while (!line.empty() && (line.back() == ' ' || line.back() == '\t' || line.back() == '\r' || line.back() == '\n'))
             line.pop_back();
-        if (line == "begin SLP") { in_slp = true; continue; }
+        if (!in_slp) {
+            if (line.rfind("Inputs:", 0) == 0) {
+                std::istringstream iss(line.substr(7));
+                std::string tok;
+                if (iss >> tok) {
+                    auto col = tok.find(':');
+                    if (col != std::string::npos) tok = tok.substr(0, col);
+                    while (!tok.empty() && std::isdigit((unsigned char)tok.back())) tok.pop_back();
+                    if (!tok.empty()) IN_PREF = tok;
+                }
+            } else if (line.rfind("Outputs:", 0) == 0) {
+                std::istringstream iss(line.substr(8));
+                std::string tok;
+                if (iss >> tok) {
+                    auto col = tok.find(':');
+                    if (col != std::string::npos) tok = tok.substr(0, col);
+                    while (!tok.empty() && std::isdigit((unsigned char)tok.back())) tok.pop_back();
+                    if (!tok.empty()) OUT_PREF = tok;
+                }
+            } else if (line == "begin SLP") {
+                in_slp = true;
+            }
+            continue;
+        }
         if (line == "end SLP") break;
-        if (!in_slp || line[0] == '%' || line[0] == '#') continue;
-        std::istringstream iss(line);
+        if (line[0] == '%' || line[0] == '#') continue;
+        slp_lines.push_back(line);
+    }
+    std::unordered_map<std::string, int> wmap;
+    for (int i = 0; i < 8; ++i) wmap[IN_PREF + std::to_string(i)] = i;
+    c.gates.clear();
+    for (const auto& sl : slp_lines) {
+        std::istringstream iss(sl);
         std::string op, out, a, b;
         if (!(iss >> op >> out >> a >> b)) continue;
         GateOp gop;
@@ -251,7 +288,7 @@ static bool load_ncff(const std::string& path, DagCircuit& c) {
         c.gates.push_back({gop, wmap[a], wmap[b]});
         wmap[out] = w;
     }
-    for (int o = 0; o < 8; ++o) c.out_wire[o] = wmap["S" + std::to_string(o)];
+    for (int o = 0; o < 8; ++o) c.out_wire[o] = wmap[OUT_PREF + std::to_string(o)];
     c.msb_first = true;
     if (verify_dag(c)) return true;
     c.msb_first = false;
@@ -261,13 +298,13 @@ static bool load_ncff(const std::string& path, DagCircuit& c) {
 static void export_ncff(const DagCircuit& c, const std::string& out_path, const std::string& cname) {
     int N = 8 + (int)c.gates.size();
     std::vector<std::string> names(N);
-    for (int i = 0; i < 8; ++i) names[i] = "U" + std::to_string(i);
+    for (int i = 0; i < 8; ++i) names[i] = IN_PREF + std::to_string(i);
     std::vector<int> is_out(N, -1);
     for (int o = 0; o < 8; ++o) is_out[c.out_wire[o]] = o;
     int a_cnt = 0, t_cnt = 0;
     for (int i = 0; i < (int)c.gates.size(); ++i) {
         int w = 8 + i;
-        if (is_out[w] >= 0) names[w] = "S" + std::to_string(is_out[w]);
+        if (is_out[w] >= 0) names[w] = OUT_PREF + std::to_string(is_out[w]);
         else if (c.gates[i].op == OP_AND) names[w] = "a" + std::to_string(++a_cnt);
         else names[w] = "t" + std::to_string(++t_cnt);
     }
@@ -275,11 +312,11 @@ static void export_ncff(const DagCircuit& c, const std::string& out_path, const 
     out << "%NCFF-0.1-2026 (NIST Circuit File Format)\n\n";
     out << "## Circuit\n";
     out << "begin circuit " << cname << "\n\n";
-    out << "  % Description: AES Sbox Forward, compatible with NIST-FIPS 197\n";
+    out << "  % Description: AES " << (IS_INV_MODE ? "InvSbox" : "Sbox Forward") << ", compatible with NIST-FIPS 197\n";
     out << "  % Tally of gates (" << c.G << "): " << c.A << " AND; " << c.nXOR << " XOR; " << c.nXNOR << " XNOR\n";
     out << "  % Gate depth " << c.GD << "; AND depth " << c.AD << "\n\n";
-    out << "Inputs: U0:U7\n";
-    out << "Outputs: S0:S7\n";
+    out << "Inputs: " << IN_PREF << "0:" << IN_PREF << "7\n";
+    out << "Outputs: " << OUT_PREF << "0:" << OUT_PREF << "7\n";
     out << "Internal: a1:a" << a_cnt << " t1:t" << t_cnt << "\n";
     out << "GateSyntax: GateName Output Inputs\n\n";
     out << "begin SLP\n";
@@ -588,7 +625,7 @@ static bool try_window_lns(DagCircuit& c, int max_gd, std::mt19937_64& rng,
         if (inD[w]) { fromD[w] = true; ++K; }
         else if (fromD[c.gates[i].in1] || fromD[c.gates[i].in2]) fromD[w] = true;
     }
-    if (K < 2 || K > 45) return false;
+    if (K < 2 || K > 65) return false;
     // Double-check convexity: no wire in D may read a wire in POST (!inD && fromD)
     for (int i = 0; i < ng; ++i) {
         int w = 8 + i;
@@ -1207,12 +1244,13 @@ static bool try_s3_kick(DagCircuit& c, int max_gd, std::mt19937_64& rng) {
 // 16-Core Parallel Record Smasher with SA Uphill Escape + Pareto Front!
 // ============================================================================
 int main(int argc, char** argv) {
-    init_aes();
     std::string in_path = (argc >= 2) ? argv[1] : "search/nist_cache/aes-sbox-a28-ad5-g128-gd20-xx100-27.circ.txt";
     std::string tag = (argc >= 3) ? argv[2] : "dag_lns";
     int max_gd = (argc >= 4) ? std::atoi(argv[3]) : 99;
     int budget_sec = (argc >= 5) ? std::atoi(argv[4]) : 30;
     int n_threads = (argc >= 6) ? std::atoi(argv[5]) : (int)std::thread::hardware_concurrency();
+    bool inv_mode = (in_path.find("invsbox") != std::string::npos);
+    init_aes(inv_mode);
     if (n_threads < 1) n_threads = 1;
 
     DagCircuit base;
@@ -1293,7 +1331,8 @@ int main(int argc, char** argv) {
                     }
                     pareto[cur.GD] = cur;
                     if (cur.G < gbest.G || (cur.G == gbest.G && cur.GD < gbest.GD)) gbest = cur;
-                    std::string cname = "aes-sbox-a" + std::to_string(cur.A) + "-ad" + std::to_string(cur.AD)
+                    std::string cname = std::string(IS_INV_MODE ? "aes-invsbox-a" : "aes-sbox-a")
+                        + std::to_string(cur.A) + "-ad" + std::to_string(cur.AD)
                         + "-g" + std::to_string(cur.G) + "-gd" + std::to_string(cur.GD)
                         + "-xx" + std::to_string(cur.XX) + "-" + std::to_string(cur.nXNOR);
                     std::string fname = "search/nist_cache/best_" + tag + "_" + cname + ".circ.txt";

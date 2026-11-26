@@ -46,7 +46,10 @@ static inline int ctz64(uint64_t x) { return __builtin_ctzll(x); }
 // FIPS-197 AES S-box & GF(2^8) Arithmetic
 // ============================================================================
 static uint8_t SBOX[256];
+static uint8_t TARGET_LUT[256];
 static uint8_t A_INV[256];
+static bool IS_INV_MODE = false;
+static std::string IN_PREF = "U", OUT_PREF = "S";
 
 static uint8_t gf_mul(uint8_t a, uint8_t b) {
     uint8_t r = 0;
@@ -84,11 +87,17 @@ static uint8_t affine_A(uint8_t x) {
     return y;
 }
 
-static void init_aes() {
+static void init_aes(bool inv_mode) {
+    IS_INV_MODE = inv_mode;
     for (int x = 0; x < 256; ++x) {
         uint8_t inv = gf_inv((uint8_t)x);
         SBOX[x] = (uint8_t)(affine_A(inv) ^ 0x63);
         A_INV[affine_A((uint8_t)x)] = (uint8_t)x;
+    }
+    if (inv_mode) {
+        for (int x = 0; x < 256; ++x) TARGET_LUT[SBOX[x]] = (uint8_t)x;
+    } else {
+        for (int x = 0; x < 256; ++x) TARGET_LUT[x] = SBOX[x];
     }
 }
 
@@ -142,7 +151,7 @@ static bool verify_skeleton(const Skeleton& sk) {
             int vi = (popcnt64(bits & sk.outM[i]) ^ sk.outC[i]) & 1;
             y |= (uint8_t)(vi << (sk.msb_first ? (7 - i) : i));
         }
-        if (y != SBOX[x]) return false;
+        if (y != TARGET_LUT[x]) return false;
     }
     return true;
 }
@@ -199,7 +208,7 @@ static bool verify_and_measure_slp(SlpCircuit& c) {
             uint64_t word = (blk == 0 ? tt0[w] : blk == 1 ? tt1[w] : blk == 2 ? tt2[w] : tt3[w]);
             if ((word >> bit) & 1ULL) y |= (uint8_t)(1 << (c.msb_first ? (7 - i) : i));
         }
-        if (y != SBOX[x]) return false;
+        if (y != TARGET_LUT[x]) return false;
     }
     c.A = nA; c.AD = mad; c.G = (int)c.gates.size();
     c.GD = gd; c.XX = nX + nXN; c.nXOR = nX; c.nXNOR = nXN;
@@ -211,6 +220,7 @@ static bool parse_ncff_skeleton(const std::string& path, Skeleton& sk) {
     if (!in) return false;
     std::string line;
     bool in_slp = false;
+    IN_PREF = "U"; OUT_PREF = "S";
     struct RawG { std::string op, out, a, b; };
     std::vector<RawG> raw;
     while (std::getline(in, line)) {
@@ -219,9 +229,30 @@ static bool parse_ncff_skeleton(const std::string& path, Skeleton& sk) {
         line = line.substr(s);
         while (!line.empty() && (line.back() == ' ' || line.back() == '\t' || line.back() == '\r' || line.back() == '\n'))
             line.pop_back();
-        if (line == "begin SLP") { in_slp = true; continue; }
+        if (!in_slp) {
+            if (line.rfind("Inputs:", 0) == 0) {
+                std::istringstream iss(line.substr(7));
+                std::string tok;
+                if (iss >> tok) {
+                    auto col = tok.find(':');
+                    if (col != std::string::npos) tok = tok.substr(0, col);
+                    while (!tok.empty() && std::isdigit((unsigned char)tok.back())) tok.pop_back();
+                    if (!tok.empty()) IN_PREF = tok;
+                }
+            } else if (line.rfind("Outputs:", 0) == 0) {
+                std::istringstream iss(line.substr(8));
+                std::string tok;
+                if (iss >> tok) {
+                    auto col = tok.find(':');
+                    if (col != std::string::npos) tok = tok.substr(0, col);
+                    while (!tok.empty() && std::isdigit((unsigned char)tok.back())) tok.pop_back();
+                    if (!tok.empty()) OUT_PREF = tok;
+                }
+            } else if (line == "begin SLP") { in_slp = true; }
+            continue;
+        }
         if (line == "end SLP") break;
-        if (!in_slp || line[0] == '%' || line[0] == '#') continue;
+        if (line[0] == '%' || line[0] == '#') continue;
         std::istringstream iss(line);
         RawG g;
         if (iss >> g.op >> g.out >> g.a >> g.b) {
@@ -231,8 +262,8 @@ static bool parse_ncff_skeleton(const std::string& path, Skeleton& sk) {
     std::unordered_map<std::string, std::pair<uint64_t, uint8_t>> form;
     std::unordered_map<std::string, int> adepth;
     for (int i = 0; i < 8; ++i) {
-        form["U" + std::to_string(i)] = {1ULL << i, 0};
-        adepth["U" + std::to_string(i)] = 0;
+        form[IN_PREF + std::to_string(i)] = {1ULL << i, 0};
+        adepth[IN_PREF + std::to_string(i)] = 0;
     }
     sk.ands.clear();
     for (const auto& g : raw) {
@@ -251,9 +282,9 @@ static bool parse_ncff_skeleton(const std::string& path, Skeleton& sk) {
     sk.A = (int)sk.ands.size();
     sk.AD = 0;
     for (int i = 0; i < 8; ++i) {
-        auto [m, c] = form["S" + std::to_string(i)];
+        auto [m, c] = form[OUT_PREF + std::to_string(i)];
         sk.outM[i] = m; sk.outC[i] = c;
-        sk.AD = std::max(sk.AD, adepth["S" + std::to_string(i)]);
+        sk.AD = std::max(sk.AD, adepth[OUT_PREF + std::to_string(i)]);
     }
     sk.msb_first = true;
     if (verify_skeleton(sk)) return true;
@@ -267,31 +298,51 @@ static bool parse_ncff_skeleton(const std::string& path, Skeleton& sk) {
 static Skeleton apply_automorphism(const Skeleton& sk, uint8_t c, int k) {
     uint8_t row_in[8] = {};
     uint8_t row_out[8] = {};
-    for (int i = 0; i < 8; ++i) {
-        uint8_t ei = (uint8_t)(1 << (sk.msb_first ? (7 - i) : i));
-        uint8_t pe = gf_mul(c, gf_frob(ei, k));
-        uint8_t te = affine_A(gf_frob(gf_mul(c, A_INV[ei]), (8 - k) % 8));
-        for (int j = 0; j < 8; ++j) {
-            if ((pe >> (sk.msb_first ? (7 - j) : j)) & 1) row_in[j] |= (uint8_t)(1 << i);
-            if ((te >> (sk.msb_first ? (7 - j) : j)) & 1) row_out[j] |= (uint8_t)(1 << i);
+    uint8_t cin_byte = 0, cout_byte = 0;
+    if (!IS_INV_MODE) {
+        for (int i = 0; i < 8; ++i) {
+            uint8_t ei = (uint8_t)(1 << (sk.msb_first ? (7 - i) : i));
+            uint8_t pe = gf_mul(c, gf_frob(ei, k));
+            uint8_t te = affine_A(gf_frob(gf_mul(c, A_INV[ei]), (8 - k) % 8));
+            for (int j = 0; j < 8; ++j) {
+                if ((pe >> (sk.msb_first ? (7 - j) : j)) & 1) row_in[j] |= (uint8_t)(1 << i);
+                if ((te >> (sk.msb_first ? (7 - j) : j)) & 1) row_out[j] |= (uint8_t)(1 << i);
+            }
         }
+        cout_byte = (uint8_t)(affine_A(gf_frob(gf_mul(c, A_INV[0x63]), (8 - k) % 8)) ^ 0x63);
+    } else {
+        // InvSbox(x) = Q(InvSbox(A(P(A^-1(x ^ 0x63))) ^ 0x63))
+        for (int i = 0; i < 8; ++i) {
+            uint8_t ei = (uint8_t)(1 << (sk.msb_first ? (7 - i) : i));
+            uint8_t pe = affine_A(gf_mul(c, gf_frob(A_INV[ei], k)));
+            uint8_t te = gf_frob(gf_mul(c, ei), (8 - k) % 8);
+            for (int j = 0; j < 8; ++j) {
+                if ((pe >> (sk.msb_first ? (7 - j) : j)) & 1) row_in[j] |= (uint8_t)(1 << i);
+                if ((te >> (sk.msb_first ? (7 - j) : j)) & 1) row_out[j] |= (uint8_t)(1 << i);
+            }
+        }
+        cin_byte = (uint8_t)(affine_A(gf_mul(c, gf_frob(A_INV[0x63], k))) ^ 0x63);
     }
-    uint8_t cout_byte = (uint8_t)(affine_A(gf_frob(gf_mul(c, A_INV[0x63]), (8 - k) % 8)) ^ 0x63);
 
-    auto map_in = [&](uint64_t m) -> uint64_t {
+    auto map_in = [&](uint64_t m, uint8_t& cbit) -> uint64_t {
         uint64_t res = m & ~0xFFULL;
         uint64_t low = m & 0xFFULL;
-        for (int j = 0; j < 8; ++j) if ((low >> j) & 1ULL) res ^= (uint64_t)row_in[j];
+        for (int j = 0; j < 8; ++j) {
+            if ((low >> j) & 1ULL) {
+                res ^= (uint64_t)row_in[j];
+                cbit ^= (uint8_t)((cin_byte >> (sk.msb_first ? (7 - j) : j)) & 1);
+            }
+        }
         return res;
     };
 
     Skeleton ns = sk;
     for (int i = 0; i < sk.A; ++i) {
-        ns.ands[i].mL = map_in(sk.ands[i].mL);
-        ns.ands[i].mR = map_in(sk.ands[i].mR);
+        ns.ands[i].mL = map_in(sk.ands[i].mL, ns.ands[i].cL);
+        ns.ands[i].mR = map_in(sk.ands[i].mR, ns.ands[i].cR);
     }
     uint64_t mo[8]; uint8_t co[8];
-    for (int i = 0; i < 8; ++i) { mo[i] = map_in(sk.outM[i]); co[i] = sk.outC[i]; }
+    for (int i = 0; i < 8; ++i) { co[i] = sk.outC[i]; mo[i] = map_in(sk.outM[i], co[i]); }
     for (int j = 0; j < 8; ++j) {
         uint64_t m = 0;
         uint8_t cc = (uint8_t)((cout_byte >> (sk.msb_first ? (7 - j) : j)) & 1);
@@ -1107,14 +1158,14 @@ static bool synthesize_slp(const Skeleton& sk, const SolverParams& params, SlpCi
 static void export_ncff(const SlpCircuit& c, const std::string& out_path, const std::string& cname) {
     int N = 8 + (int)c.gates.size();
     std::vector<std::string> names(N);
-    for (int i = 0; i < 8; ++i) names[i] = "U" + std::to_string(i);
+    for (int i = 0; i < 8; ++i) names[i] = IN_PREF + std::to_string(i);
     std::vector<int> is_out(N, -1);
     for (int o = 0; o < 8; ++o) is_out[c.out_wire[o]] = o;
 
     int a_cnt = 0, t_cnt = 0;
     for (int i = 0; i < (int)c.gates.size(); ++i) {
         int w = 8 + i;
-        if (is_out[w] >= 0) names[w] = "S" + std::to_string(is_out[w]);
+        if (is_out[w] >= 0) names[w] = OUT_PREF + std::to_string(is_out[w]);
         else if (c.gates[i].op == OP_AND) names[w] = "a" + std::to_string(++a_cnt);
         else names[w] = "t" + std::to_string(++t_cnt);
     }
@@ -1123,11 +1174,11 @@ static void export_ncff(const SlpCircuit& c, const std::string& out_path, const 
     out << "%NCFF-0.1-2026 (NIST Circuit File Format)\n\n";
     out << "## Circuit\n";
     out << "begin circuit " << cname << "\n\n";
-    out << "  % Description: AES Sbox Forward, compatible with NIST-FIPS 197\n";
+    out << "  % Description: AES " << (IS_INV_MODE ? "InvSbox" : "Sbox Forward") << ", compatible with NIST-FIPS 197\n";
     out << "  % Tally of gates (" << c.G << "): " << c.A << " AND; " << c.nXOR << " XOR; " << c.nXNOR << " XNOR\n";
     out << "  % Gate depth " << c.GD << "; AND depth " << c.AD << "\n\n";
-    out << "Inputs: U0:U7\n";
-    out << "Outputs: S0:S7\n";
+    out << "Inputs: " << IN_PREF << "0:" << IN_PREF << "7\n";
+    out << "Outputs: " << OUT_PREF << "0:" << OUT_PREF << "7\n";
     out << "Internal: a1:a" << a_cnt << " t1:t" << t_cnt << "\n";
     out << "GateSyntax: GateName Output Inputs\n\n";
     out << "begin SLP\n";
@@ -1144,12 +1195,13 @@ static void export_ncff(const SlpCircuit& c, const std::string& out_path, const 
 // Multi-Threaded Record Hunter
 // ============================================================================
 int main(int argc, char** argv) {
-    init_aes();
     std::string in_path = (argc >= 2) ? argv[1] : "search/nist_cache/aes-sbox-a28-ad5-g128-gd20-xx100-27.circ.txt";
     std::string tag = (argc >= 3) ? argv[2] : "a28_ad5";
     int max_gd_target = (argc >= 4) ? std::atoi(argv[3]) : 99;
     int budget_sec = (argc >= 5) ? std::atoi(argv[4]) : 30;
     int n_threads = (argc >= 6) ? std::atoi(argv[5]) : (int)std::thread::hardware_concurrency();
+    bool inv_mode = (in_path.find("invsbox") != std::string::npos);
+    init_aes(inv_mode);
     if (n_threads < 1) n_threads = 1;
 
     Skeleton base_sk;

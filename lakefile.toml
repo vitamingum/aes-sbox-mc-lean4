@@ -1,14 +1,16 @@
 name = "aes_sbox_mc"
-version = "0.2.0"
+version = "0.3.0"
 defaultTargets = [
   "AesSboxMc",
   "AesSboxSlp",
   "Witness29",
   "Witness30Depth4",
+  "WitnessA35D3G166GD14",
+  "WitnessA35D3G180GD13",
+  "WitnessA35D3G140GD25",
   "WitnessA28G127",
-  "WitnessA28D4G132",
-  "WitnessA35D3GD14",
-  "WitnessA35D3G140GD25"
+  "WitnessInvA35D3G171GD13",
+  "WitnessInvA35D3G147GD26"
 ]
 
 [[lean_lib]]
@@ -24,13 +26,19 @@ name = "Witness29"
 name = "Witness30Depth4"
 
 [[lean_lib]]
-name = "WitnessA28G127"
+name = "WitnessA35D3G166GD14"
 
 [[lean_lib]]
-name = "WitnessA28D4G132"
-
-[[lean_lib]]
-name = "WitnessA35D3GD14"
+name = "WitnessA35D3G180GD13"
 
 [[lean_lib]]
 name = "WitnessA35D3G140GD25"
+
+[[lean_lib]]
+name = "WitnessA28G127"
+
+[[lean_lib]]
+name = "WitnessInvA35D3G171GD13"
+
+[[lean_lib]]
+name = "WitnessInvA35D3G147GD26"

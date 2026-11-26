@@ -235,7 +235,21 @@ def audit_slp(path: str) -> None:
     )
 
 
-def audit_lean_slp_witness(path: str) -> None:
+def aes_invsbox_ref(y: int) -> int:
+    """From-scratch FIPS-197 Inverse AES S-box: inverse affine followed by GF(2^8) inversion."""
+    z = y ^ 0x63
+    a = 0
+    for i in range(8):
+        b = (
+            ((z >> ((i + 2) % 8)) & 1)
+            ^ ((z >> ((i + 5) % 8)) & 1)
+            ^ ((z >> ((i + 7) % 8)) & 1)
+        )
+        a |= b << i
+    return gf_inv(a)
+
+
+def audit_lean_slp_witness(path: str, is_inv: bool = False) -> None:
     txt = open(path, encoding="utf-8").read()
     code_only = strip_lean_comments(txt)
     for bad in ("sorry", "native_decide", "axiom "):
@@ -264,6 +278,7 @@ def audit_lean_slp_witness(path: str) -> None:
     gd = max(gd_w[o] for o in outs)
     ad = max(ad_w[o] for o in outs)
 
+    ref_fn = aes_invsbox_ref if is_inv else aes_sbox_ref
     for x in range(256):
         vals = [(x >> (7 - i)) & 1 for i in range(8)]
         for op, a, b in gates:
@@ -274,27 +289,35 @@ def audit_lean_slp_witness(path: str) -> None:
             else:
                 vals.append(vals[a] & vals[b])
         y = sum(vals[outs[i]] << (7 - i) for i in range(8))
-        exp = aes_sbox_ref(x)
+        exp = ref_fn(x)
         assert y == exp, f"{path}: mismatch at x=0x{x:02x}: got 0x{y:02x}, expected 0x{exp:02x}"
 
+    kind = "INV" if is_inv else "FWD"
     print(
-        f"[PASS] {path:34s} | A={cnt['AND']:2d} AD={ad} G={len(gates):3d} GD={gd:2d} "
+        f"[PASS] {path:34s} | {kind} A={cnt['AND']:2d} AD={ad} G={len(gates):3d} GD={gd:2d} "
         f"XX={cnt['XOR']+cnt['XNOR']:3d} (X={cnt['XOR']:3d}, XN={cnt['XNOR']:2d}) | no-sorry=OK | 256/256 EXACT"
     )
 
 
 def audit_ncff(path: str) -> None:
+    is_inv = "invsbox" in os.path.basename(path).lower()
+    in_pref, out_pref = "U", "S"
+    raw_lines = [ln.strip() for ln in open(path, encoding="utf-8") if ln.strip()]
+    for ln in raw_lines:
+        if ln.startswith("Inputs:"):
+            in_pref = ln.split()[1].split(":")[0].rstrip("0123456789")
+        elif ln.startswith("Outputs:"):
+            out_pref = ln.split()[1].split(":")[0].rstrip("0123456789")
     in_slp = False
-    wmap = {f"U{i}": i for i in range(8)}
+    wmap = {f"{in_pref}{i}": i for i in range(8)}
     gates = []
-    for raw in open(path, encoding="utf-8"):
-        ln = raw.strip()
+    for ln in raw_lines:
         if ln == "begin SLP":
             in_slp = True
             continue
         if ln == "end SLP":
             break
-        if not in_slp or not ln or ln.startswith("%") or ln.startswith("#"):
+        if not in_slp or ln.startswith("%") or ln.startswith("#"):
             continue
         toks = ln.split()
         op, out, a, b = toks[0], toks[1], toks[2], toks[3]
@@ -304,7 +327,7 @@ def audit_ncff(path: str) -> None:
         gates.append((op, wmap[a], wmap[b]))
         wmap[out] = w
 
-    outs = [wmap[f"S{i}"] for i in range(8)]
+    outs = [wmap[f"{out_pref}{i}"] for i in range(8)]
     total_n = 8 + len(gates)
     gd_w = [0] * total_n
     ad_w = [0] * total_n
@@ -318,6 +341,7 @@ def audit_ncff(path: str) -> None:
     gd = max(gd_w[o] for o in outs)
     ad = max(ad_w[o] for o in outs)
 
+    ref_fn = aes_invsbox_ref if is_inv else aes_sbox_ref
     for x in range(256):
         vals = [(x >> (7 - i)) & 1 for i in range(8)]
         for op, a, b in gates:
@@ -328,11 +352,12 @@ def audit_ncff(path: str) -> None:
             else:
                 vals.append(vals[a] & vals[b])
         y = sum(vals[outs[i]] << (7 - i) for i in range(8))
-        exp = aes_sbox_ref(x)
+        exp = ref_fn(x)
         assert y == exp, f"{path}: mismatch at x=0x{x:02x}: got 0x{y:02x}, expected 0x{exp:02x}"
 
+    kind = "INV" if is_inv else "FWD"
     print(
-        f"[PASS] {os.path.basename(path):44s} | A={cnt['AND']:2d} AD={ad} G={len(gates):3d} GD={gd:2d} "
+        f"[PASS] {os.path.basename(path):46s} | {kind} A={cnt['AND']:2d} AD={ad} G={len(gates):3d} GD={gd:2d} "
         f"XX={cnt['XOR']+cnt['XNOR']:3d} (X={cnt['XOR']:3d}, XN={cnt['XNOR']:2d}) | 256/256 EXACT"
     )
 
@@ -341,13 +366,15 @@ if __name__ == "__main__":
     audit_gf4_identity()
     for lean_f in ("AesSboxMc.lean", "Witness29.lean", "Witness30Depth4.lean"):
         audit_lean_witness(lean_f)
-    for lean_slp in (
-        "WitnessA28G127.lean",
-        "WitnessA28D4G132.lean",
-        "WitnessA35D3GD14.lean",
-        "WitnessA35D3G140GD25.lean",
+    for lean_slp, is_inv in (
+        ("WitnessA35D3G166GD14.lean", False),
+        ("WitnessA35D3G180GD13.lean", False),
+        ("WitnessA35D3G140GD25.lean", False),
+        ("WitnessA28G127.lean", False),
+        ("WitnessInvA35D3G171GD13.lean", True),
+        ("WitnessInvA35D3G147GD26.lean", True),
     ):
-        audit_lean_slp_witness(lean_slp)
+        audit_lean_slp_witness(lean_slp, is_inv=is_inv)
     for stem in ("aes_sbox_29_d5", "aes_sbox_30_d4"):
         bf = os.path.join("circuits", f"{stem}.bristol.txt")
         slp = os.path.join("circuits", f"{stem}.slp")

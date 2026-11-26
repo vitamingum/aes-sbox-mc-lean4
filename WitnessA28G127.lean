@@ -1,14 +1,14 @@
 import AesSboxSlp
 
 /-!
-# WitnessA28G127: Kernel-Verified AES S-Box SLP (28 AND, AD=5, G=127, GD=23)
+# WitnessA28G127: Kernel-Verified Forward AES S-Box SLP (A=28, AD=5, G=127, GD=23)
 
-New overall minimum total-gate record for A=28 AES S-box circuits (G=127, XX=99), strictly beating NIST usnistgov/Circuits A=28 minimum G=128 (XX=100, GD=20; Milad Nasr @ Anthropic, Sept. 2026).
+Forward AES S-box (A=28, AD=5, G=127, GD=23, XX=99): new nondominated Pareto trade-off point between NIST (commit 12030e3) aes-sbox-a28-ad5-g124-gd27 and aes-sbox-a28-ad5-g128-gd20.
 
 Exact metrics (certified in the Lean 4 kernel with `decide +kernel`, zero `sorry`, zero `native_decide`):
-- `#AND (A)`      = 28
-- `AND depth (AD)`= 5
-- `#Gates (G)`    = 127 (28 AND + 62 XOR + 37 XNOR; 0 NOT gates)
+- `#AND (A)`        = 28
+- `AND depth (AD)`  = 5
+- `#Gates (G)`      = 127 (28 AND + 62 XOR + 37 XNOR; 0 NOT gates)
 - `Gate depth (GD)` = 23
 - `256/256` exact agreement with FIPS-197 (`aesSboxLut` and algebraic `GF(2^8)` `aesSboxAlg`).
 -/
@@ -150,10 +150,10 @@ def aesSbox_a28_ad5_g127_gd23 : SlpCircuit where
   outs := [131, 125, 128, 129, 134, 124, 126, 132]
 
 theorem aesSbox_a28_ad5_g127_gd23_cert :
-    IsAesSboxSlp aesSbox_a28_ad5_g127_gd23 28 5 127 23 := by
-  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel,
-          by decide +kernel, by decide +kernel, ?_⟩
-  decide +kernel
+    IsAesSboxSlp aesSbox_a28_ad5_g127_gd23 28 5 127 23 :=
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel,
+   by decide +kernel, by decide +kernel,
+   eval_eq_aesSboxLut_of_evalAll256 aesSbox_a28_ad5_g127_gd23 (by decide +kernel)⟩
 
 theorem aesSbox_a28_ad5_g127_gd23_cert_alg :
     ∀ x : BitVec 8, aesSbox_a28_ad5_g127_gd23.eval x = aesSboxAlg x :=

@@ -1,14 +1,14 @@
 import AesSboxSlp
 
 /-!
-# WitnessA35D3G140GD25: Kernel-Verified AES S-Box SLP (35 AND, AD=3, G=140, GD=25)
+# WitnessA35D3G140GD25: Kernel-Verified Forward AES S-Box SLP (A=35, AD=3, G=140, GD=25)
 
-Strictly dominates NIST usnistgov/Circuits A=35, AD=3, G=141, GD=25 (XX=106) with G=140 (XX=105) at GD=25.
+Forward AES S-box (A=35, AD=3, G=140, GD=25, XX=105): strictly dominates NIST usnistgov/Circuits (commit 12030e3) aes-sbox-a35-ad3-g141-gd25 at GD=25.
 
 Exact metrics (certified in the Lean 4 kernel with `decide +kernel`, zero `sorry`, zero `native_decide`):
-- `#AND (A)`      = 35
-- `AND depth (AD)`= 3
-- `#Gates (G)`    = 140 (35 AND + 70 XOR + 35 XNOR; 0 NOT gates)
+- `#AND (A)`        = 35
+- `AND depth (AD)`  = 3
+- `#Gates (G)`      = 140 (35 AND + 70 XOR + 35 XNOR; 0 NOT gates)
 - `Gate depth (GD)` = 25
 - `256/256` exact agreement with FIPS-197 (`aesSboxLut` and algebraic `GF(2^8)` `aesSboxAlg`).
 -/
@@ -163,10 +163,10 @@ def aesSbox_a35_ad3_g140_gd25 : SlpCircuit where
   outs := [140, 146, 147, 137, 144, 142, 133, 134]
 
 theorem aesSbox_a35_ad3_g140_gd25_cert :
-    IsAesSboxSlp aesSbox_a35_ad3_g140_gd25 35 3 140 25 := by
-  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel,
-          by decide +kernel, by decide +kernel, ?_⟩
-  decide +kernel
+    IsAesSboxSlp aesSbox_a35_ad3_g140_gd25 35 3 140 25 :=
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel,
+   by decide +kernel, by decide +kernel,
+   eval_eq_aesSboxLut_of_evalAll256 aesSbox_a35_ad3_g140_gd25 (by decide +kernel)⟩
 
 theorem aesSbox_a35_ad3_g140_gd25_cert_alg :
     ∀ x : BitVec 8, aesSbox_a35_ad3_g140_gd25.eval x = aesSboxAlg x :=
