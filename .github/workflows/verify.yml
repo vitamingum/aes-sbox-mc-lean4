@@ -1,0 +1,25 @@
+name: Verify Lean 4 Proofs & Circuits
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run standalone hostile referee auditor (Python)
+        run: python3 verify_witnesses.py
+
+      - name: Install elan & pinned Lean 4 toolchain
+        run: |
+          curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build and kernel-verify all Lean 4 witnesses (zero Mathlib)
+        run: lake build

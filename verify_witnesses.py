@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """
-verify_witnesses.py — Zero-dependency independent scalar referee verifier for
-AesSboxMc.lean, Witness29.lean, and Witness30Depth4.lean.
+verify_witnesses.py — Zero-dependency standalone hostile referee auditor.
 
-Parses raw hex gate and output masks directly from the .lean source files,
-checks strict causality and exact AND-depth, and evaluates all 256 bytes
-scalar bit-by-bit against from-scratch GF(2^8) mod 0x11B inversion + FIPS-197 affine.
+Independently checks (without trusting Lean 4 or any external library):
+  1. The 5-AND non-bilinear GF(2^2) product-recycling identity on all 64/64 inputs.
+  2. Raw hex circuits inside AesSboxMc.lean, Witness29.lean, Witness30Depth4.lean:
+     strict causality, exact AND count, exact AND-depth, 256/256 FIPS-197 exactness,
+     and absence of sorry / native_decide / custom axioms in Lean code.
+  3. Exported Bristol Fashion (.bristol.txt) and NIST SLP (.slp) circuits in circuits/.
 """
 
+import os
 import re
 import sys
 
@@ -32,6 +35,7 @@ def gf_inv(x: int) -> int:
 
 
 def aes_sbox_ref(x: int) -> int:
+    """From-scratch FIPS-197 AES S-box: GF(2^8) mod 0x11B inversion + affine (0x63)."""
     y = gf_inv(x)
     r = 0x63
     for i in range(8):
@@ -46,8 +50,37 @@ def aes_sbox_ref(x: int) -> int:
     return r
 
 
+def audit_gf4_identity() -> None:
+    """Verify the 5-AND non-bilinear GF(2^2) recycling identity on all 64/64 inputs."""
+    for x in range(64):
+        a1, a0, b1, b0, d1, d0 = [(x >> i) & 1 for i in range(6)]
+        p0 = a1 & b1
+        p1 = a0 & b0
+        p2 = (a1 ^ a0) & (b1 ^ b0)
+        q0 = (a1 ^ b0 ^ d1) & (b1 ^ b0 ^ d1 ^ d0)
+        q1 = (b1 ^ d1) & (a0 ^ b1 ^ b0 ^ d0)
+        q2 = (a0 ^ b0 ^ d0) & (a0 ^ b1 ^ d1 ^ d0)
+        q3 = (a1 ^ a0 ^ b1 ^ b0 ^ d1) & (b0 ^ d0)
+        q4 = (b0 ^ d1 ^ d0) & (a1 ^ b1 ^ b0 ^ d0)
+        assert (q2 ^ q3 ^ p0 ^ p1 ^ p2 ^ a0 ^ b0 ^ d0) == ((a1 & d0) ^ (a0 & d1) ^ (a0 & d0))
+        assert (q1 ^ q4 ^ p0 ^ p1 ^ p2 ^ b1 ^ b0 ^ d0) == ((a1 & d1) ^ (a1 & d0) ^ (a0 & d1))
+        assert (q0 ^ q4 ^ p0 ^ d1 ^ d0) == ((b1 & d0) ^ (b0 & d1) ^ (b0 & d0))
+        assert (q0 ^ q1 ^ q2 ^ q4 ^ p0 ^ p1 ^ a0 ^ b1 ^ d1) == ((b1 & d1) ^ (b1 & d0) ^ (b0 & d1))
+    print("[PASS] GF(2^2) 5-AND identity | 64/64 inputs EXACT")
+
+
+def strip_lean_comments(txt: str) -> str:
+    txt = re.sub(r"/-.*?-/", "", txt, flags=re.DOTALL)
+    txt = re.sub(r"--[^\n]*", "", txt)
+    return txt
+
+
 def audit_lean_witness(path: str) -> None:
     txt = open(path, encoding="utf-8").read()
+    code_only = strip_lean_comments(txt)
+    for bad in ("sorry", "native_decide", "axiom "):
+        assert bad not in code_only, f"{path}: forbidden token '{bad}' found in Lean code!"
+
     gates = [
         (int(a, 16), int(b, 16))
         for a, b in re.findall(r"⟨(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+)⟩", txt)
@@ -94,12 +127,123 @@ def audit_lean_witness(path: str) -> None:
         assert y == exp, f"{path}: mismatch at x=0x{x:02x}: got 0x{y:02x}, expected 0x{exp:02x}"
 
     print(
-        f"[PASS] {path:22s} | AND gates = {len(gates):2d} | AND-depth = {max_d} | "
-        f"strict causality = OK | 256/256 FIPS-197 EXACT"
+        f"[PASS] {path:34s} | AND={len(gates):2d} | depth={max_d} | "
+        f"causal=OK | no-sorry=OK | 256/256 EXACT"
+    )
+
+
+def audit_bristol_fashion(path: str) -> None:
+    lines = [ln.strip() for ln in open(path, encoding="utf-8") if ln.strip()]
+    n_gates, n_wires = map(int, lines[0].split())
+    assert lines[1] == "1 8" and lines[2] == "1 8"
+    gate_lines = lines[3:]
+    assert len(gate_lines) == n_gates
+
+    parsed = []
+    n_and = n_xor = n_inv = 0
+    w_depth = [0] * n_wires
+    written = set(range(8))
+    for ln in gate_lines:
+        toks = ln.split()
+        op = toks[-1]
+        if op == "INV":
+            assert toks[0] == "1" and toks[1] == "1"
+            a, o = int(toks[2]), int(toks[3])
+            assert a in written and o not in written and 0 <= o < n_wires
+            w_depth[o] = w_depth[a]
+            written.add(o)
+            n_inv += 1
+            parsed.append(("INV", a, -1, o))
+        else:
+            assert toks[0] == "2" and toks[1] == "1" and op in ("XOR", "AND")
+            a, b, o = int(toks[2]), int(toks[3]), int(toks[4])
+            assert a in written and b in written and o not in written and 0 <= o < n_wires
+            w_depth[o] = max(w_depth[a], w_depth[b]) + (1 if op == "AND" else 0)
+            written.add(o)
+            if op == "AND":
+                n_and += 1
+            else:
+                n_xor += 1
+            parsed.append((op, a, b, o))
+
+    and_depth = max(w_depth[n_wires - 8 :])
+    for x in range(256):
+        w = [0] * n_wires
+        for i in range(8):
+            w[i] = (x >> i) & 1
+        for op, a, b, o in parsed:
+            if op == "XOR":
+                w[o] = w[a] ^ w[b]
+            elif op == "AND":
+                w[o] = w[a] & w[b]
+            else:
+                w[o] = w[a] ^ 1
+        y = sum(w[n_wires - 8 + i] << i for i in range(8))
+        exp = aes_sbox_ref(x)
+        assert y == exp, f"{path}: mismatch at x=0x{x:02x}: got 0x{y:02x}, expected 0x{exp:02x}"
+
+    print(
+        f"[PASS] {path:34s} | AND={n_and:2d} | depth={and_depth} | "
+        f"XOR={n_xor:3d} INV={n_inv:2d} | 256/256 EXACT"
+    )
+
+
+def audit_slp(path: str) -> None:
+    ops = []
+    n_and = n_xor = n_inv = 0
+    depth = {f"x{i}": 0 for i in range(8)}
+    for raw in open(path, encoding="utf-8"):
+        ln = raw.strip()
+        if not ln or ln.startswith("#"):
+            continue
+        lhs, rhs = [s.strip() for s in ln.split("=", 1)]
+        assert lhs not in depth, f"{path}: wire {lhs} redefined"
+        if rhs.startswith("~"):
+            a = rhs[1:].strip()
+            depth[lhs] = depth[a]
+            n_inv += 1
+            ops.append(("INV", a, None, lhs))
+        elif "&" in rhs:
+            a, b = [s.strip() for s in rhs.split("&", 1)]
+            depth[lhs] = max(depth[a], depth[b]) + 1
+            n_and += 1
+            ops.append(("AND", a, b, lhs))
+        elif "^" in rhs:
+            a, b = [s.strip() for s in rhs.split("^", 1)]
+            depth[lhs] = max(depth[a], depth[b])
+            n_xor += 1
+            ops.append(("XOR", a, b, lhs))
+        else:
+            raise ValueError(f"Unrecognized SLP line: {ln}")
+
+    and_depth = max(depth[f"s{i}"] for i in range(8))
+    for x in range(256):
+        val = {f"x{i}": (x >> i) & 1 for i in range(8)}
+        for op, a, b, o in ops:
+            if op == "AND":
+                val[o] = val[a] & val[b]
+            elif op == "XOR":
+                val[o] = val[a] ^ val[b]
+            else:
+                val[o] = val[a] ^ 1
+        y = sum(val[f"s{i}"] << i for i in range(8))
+        exp = aes_sbox_ref(x)
+        assert y == exp, f"{path}: mismatch at x=0x{x:02x}: got 0x{y:02x}, expected 0x{exp:02x}"
+
+    print(
+        f"[PASS] {path:34s} | AND={n_and:2d} | depth={and_depth} | "
+        f"XOR={n_xor:3d} INV={n_inv:2d} | 256/256 EXACT"
     )
 
 
 if __name__ == "__main__":
-    targets = sys.argv[1:] or ["AesSboxMc.lean", "Witness29.lean", "Witness30Depth4.lean"]
-    for p in targets:
-        audit_lean_witness(p)
+    audit_gf4_identity()
+    for lean_f in ("AesSboxMc.lean", "Witness29.lean", "Witness30Depth4.lean"):
+        audit_lean_witness(lean_f)
+    for stem in ("aes_sbox_29_d5", "aes_sbox_30_d4"):
+        bf = os.path.join("circuits", f"{stem}.bristol.txt")
+        slp = os.path.join("circuits", f"{stem}.slp")
+        if os.path.exists(bf):
+            audit_bristol_fashion(bf)
+        if os.path.exists(slp):
+            audit_slp(slp)
