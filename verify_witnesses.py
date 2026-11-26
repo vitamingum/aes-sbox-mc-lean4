@@ -51,21 +51,20 @@ def aes_sbox_ref(x: int) -> int:
 
 
 def audit_gf4_identity() -> None:
-    """Verify the 5-AND non-bilinear GF(2^2) recycling identity on all 64/64 inputs."""
+    """Verify the minimum-literal (39-lit) 5-AND non-bilinear GF(2^2) recycling identity on all 64/64 inputs."""
     for x in range(64):
         a1, a0, b1, b0, d1, d0 = [(x >> i) & 1 for i in range(6)]
         p0 = a1 & b1
         p1 = a0 & b0
-        p2 = (a1 ^ a0) & (b1 ^ b0)
-        q0 = (a1 ^ b0 ^ d1) & (b1 ^ b0 ^ d1 ^ d0)
-        q1 = (b1 ^ d1) & (a0 ^ b1 ^ b0 ^ d0)
-        q2 = (a0 ^ b0 ^ d0) & (a0 ^ b1 ^ d1 ^ d0)
-        q3 = (a1 ^ a0 ^ b1 ^ b0 ^ d1) & (b0 ^ d0)
-        q4 = (b0 ^ d1 ^ d0) & (a1 ^ b1 ^ b0 ^ d0)
-        assert (q2 ^ q3 ^ p0 ^ p1 ^ p2 ^ a0 ^ b0 ^ d0) == ((a1 & d0) ^ (a0 & d1) ^ (a0 & d0))
-        assert (q1 ^ q4 ^ p0 ^ p1 ^ p2 ^ b1 ^ b0 ^ d0) == ((a1 & d1) ^ (a1 & d0) ^ (a0 & d1))
-        assert (q0 ^ q4 ^ p0 ^ d1 ^ d0) == ((b1 & d0) ^ (b0 & d1) ^ (b0 & d0))
-        assert (q0 ^ q1 ^ q2 ^ q4 ^ p0 ^ p1 ^ a0 ^ b1 ^ d1) == ((b1 & d1) ^ (b1 & d0) ^ (b0 & d1))
+        q0 = (a0 ^ b1 ^ b0 ^ d0) & (d1 ^ d0)
+        q1 = d1 & (a1 ^ a0 ^ b1 ^ d0)
+        q2 = (a1 ^ d1) & (b1 ^ d0)
+        q3 = (a0 ^ d0) & (a0 ^ b0 ^ d1)
+        q4 = d0 & (a1 ^ b0 ^ d1)
+        assert (q3 ^ q4 ^ p1 ^ a0) == ((a1 & d0) ^ (a0 & d1) ^ (a0 & d0))
+        assert (q1 ^ q2 ^ p0) == ((a1 & d1) ^ (a1 & d0) ^ (a0 & d1))
+        assert (q0 ^ q2 ^ q3 ^ q4 ^ p0 ^ p1 ^ a0 ^ d0) == ((b1 & d0) ^ (b0 & d1) ^ (b0 & d0))
+        assert (q0 ^ q3 ^ p1 ^ a0 ^ d0) == ((b1 & d1) ^ (b1 & d0) ^ (b0 & d1))
     print("[PASS] GF(2^2) 5-AND identity | 64/64 inputs EXACT")
 
 

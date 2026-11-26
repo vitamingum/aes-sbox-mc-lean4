@@ -56,10 +56,10 @@ theorem aesSbox29_correct_lut : ∀ x : BitVec 8, aesSbox29.eval x = aesSboxLut 
 theorem aesSbox29_correct_alg : ∀ x : BitVec 8, aesSbox29.eval x = aesSboxAlg x :=
   witness_eq_alg aesSbox29_correct_lut
 
-theorem aesSbox29_breaks_mc31 : IsAesSboxWitness31 aesSbox29 :=
+theorem aesSbox29_mc_le_29 : IsAesSboxMcLe 29 aesSbox29 :=
   ⟨by decide +kernel, aesSbox29_correct_lut⟩
 
 #print axioms aesSbox29_stats
 #print axioms aesSbox29_correct_lut
 #print axioms aesSbox29_correct_alg
-#print axioms aesSbox29_breaks_mc31
+#print axioms aesSbox29_mc_le_29

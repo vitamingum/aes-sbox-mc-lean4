@@ -263,13 +263,14 @@ def AndCircuit.isCausal (c : AndCircuit) : Bool :=
 
 /-! ## 4. Exact Reflection Theorem Templates -/
 
-/-- Primary Mission Target: Multiplicative Complexity `MC(AES S-box) ≤ 31`. -/
-def IsAesSboxWitness31 (c : AndCircuit) : Prop :=
-  c.gates.size ≤ 31 ∧ ∀ x : BitVec 8, c.eval x = aesSboxLut x
+/-- Witness predicate: an `AndCircuit` computes the AES S-box with at most `m` AND gates. -/
+def IsAesSboxMcLe (m : Nat) (c : AndCircuit) : Prop :=
+  c.gates.size ≤ m ∧ ∀ x : BitVec 8, c.eval x = aesSboxLut x
 
-/-- Secondary Milestone Target: `MC = 32` at AND-depth `≤ 4` (beating depth-4 / 33-AND record). -/
-def IsAesSboxWitness32Depth4 (c : AndCircuit) : Prop :=
-  c.gates.size ≤ 32 ∧ c.andDepth ≤ 4 ∧ ∀ x : BitVec 8, c.eval x = aesSboxLut x
+/-- Witness predicate: an `AndCircuit` computes the AES S-box with at most `m` AND gates
+    and AND-depth at most `d`. -/
+def IsAesSboxMcDepthLe (m d : Nat) (c : AndCircuit) : Prop :=
+  c.gates.size ≤ m ∧ c.andDepth ≤ d ∧ ∀ x : BitVec 8, c.eval x = aesSboxLut x
 
 /-- Equivalence bridge: any witness verified against `aesSboxLut` automatically certifies `aesSboxAlg`. -/
 theorem witness_eq_alg {c : AndCircuit} (h : ∀ x : BitVec 8, c.eval x = aesSboxLut x) :

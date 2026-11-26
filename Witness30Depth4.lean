@@ -57,14 +57,10 @@ theorem aesSbox30Depth4_correct_lut : ∀ x : BitVec 8, aesSbox30Depth4.eval x =
 theorem aesSbox30Depth4_correct_alg : ∀ x : BitVec 8, aesSbox30Depth4.eval x = aesSboxAlg x :=
   witness_eq_alg aesSbox30Depth4_correct_lut
 
-theorem aesSbox30Depth4_breaks_mc31 : IsAesSboxWitness31 aesSbox30Depth4 :=
-  ⟨by decide +kernel, aesSbox30Depth4_correct_lut⟩
-
-theorem aesSbox30Depth4_beats_depth4 : IsAesSboxWitness32Depth4 aesSbox30Depth4 :=
+theorem aesSbox30Depth4_mc_le_30_depth_le_4 : IsAesSboxMcDepthLe 30 4 aesSbox30Depth4 :=
   ⟨by decide +kernel, by decide +kernel, aesSbox30Depth4_correct_lut⟩
 
 #print axioms aesSbox30Depth4_stats
 #print axioms aesSbox30Depth4_correct_lut
 #print axioms aesSbox30Depth4_correct_alg
-#print axioms aesSbox30Depth4_breaks_mc31
-#print axioms aesSbox30Depth4_beats_depth4
+#print axioms aesSbox30Depth4_mc_le_30_depth_le_4
