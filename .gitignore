@@ -1,0 +1,12 @@
+.lake/
+__pycache__/
+*.pyc
+*.exe
+*.obj
+*.o
+*.lib
+*.exp
+*.pdb
+*.cnf
+*.model
+lns_runs/

@@ -1,0 +1,12 @@
+name = "aes_sbox_mc"
+version = "0.1.0"
+defaultTargets = ["AesSboxMc", "Witness29", "Witness30Depth4"]
+
+[[lean_lib]]
+name = "AesSboxMc"
+
+[[lean_lib]]
+name = "Witness29"
+
+[[lean_lib]]
+name = "Witness30Depth4"
