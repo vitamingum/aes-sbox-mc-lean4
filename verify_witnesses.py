@@ -235,10 +235,119 @@ def audit_slp(path: str) -> None:
     )
 
 
+def audit_lean_slp_witness(path: str) -> None:
+    txt = open(path, encoding="utf-8").read()
+    code_only = strip_lean_comments(txt)
+    for bad in ("sorry", "native_decide", "axiom "):
+        assert bad not in code_only, f"{path}: forbidden token '{bad}' found in Lean code!"
+
+    gates = [
+        (op.upper(), int(a), int(b))
+        for op, a, b in re.findall(r"⟨\.(xor|xnor|and)\s*,\s*(\d+)\s*,\s*(\d+)⟩", txt)
+    ]
+    out_blk = txt.split("outs := [")[1].split("]")[0]
+    outs = [int(v) for v in re.findall(r"\d+", out_blk)]
+    assert len(outs) == 8, f"{path}: expected 8 outs, got {len(outs)}"
+
+    total_n = 8 + len(gates)
+    gd_w = [0] * total_n
+    ad_w = [0] * total_n
+    cnt = {"AND": 0, "XOR": 0, "XNOR": 0}
+    for k, (op, a, b) in enumerate(gates):
+        w = 8 + k
+        assert 0 <= a < w and 0 <= b < w, f"{path}: non-causal gate {k} ({a}, {b})"
+        cnt[op] += 1
+        gd_w[w] = max(gd_w[a], gd_w[b]) + 1
+        ad_w[w] = max(ad_w[a], ad_w[b]) + (1 if op == "AND" else 0)
+    for o in outs:
+        assert 0 <= o < total_n, f"{path}: output wire {o} out of bounds"
+    gd = max(gd_w[o] for o in outs)
+    ad = max(ad_w[o] for o in outs)
+
+    for x in range(256):
+        vals = [(x >> (7 - i)) & 1 for i in range(8)]
+        for op, a, b in gates:
+            if op == "XOR":
+                vals.append(vals[a] ^ vals[b])
+            elif op == "XNOR":
+                vals.append(1 ^ vals[a] ^ vals[b])
+            else:
+                vals.append(vals[a] & vals[b])
+        y = sum(vals[outs[i]] << (7 - i) for i in range(8))
+        exp = aes_sbox_ref(x)
+        assert y == exp, f"{path}: mismatch at x=0x{x:02x}: got 0x{y:02x}, expected 0x{exp:02x}"
+
+    print(
+        f"[PASS] {path:34s} | A={cnt['AND']:2d} AD={ad} G={len(gates):3d} GD={gd:2d} "
+        f"XX={cnt['XOR']+cnt['XNOR']:3d} (X={cnt['XOR']:3d}, XN={cnt['XNOR']:2d}) | no-sorry=OK | 256/256 EXACT"
+    )
+
+
+def audit_ncff(path: str) -> None:
+    in_slp = False
+    wmap = {f"U{i}": i for i in range(8)}
+    gates = []
+    for raw in open(path, encoding="utf-8"):
+        ln = raw.strip()
+        if ln == "begin SLP":
+            in_slp = True
+            continue
+        if ln == "end SLP":
+            break
+        if not in_slp or not ln or ln.startswith("%") or ln.startswith("#"):
+            continue
+        toks = ln.split()
+        op, out, a, b = toks[0], toks[1], toks[2], toks[3]
+        assert op in ("AND", "XOR", "XNOR"), f"{path}: unexpected gate op {op}"
+        assert out not in wmap, f"{path}: wire {out} redefined"
+        w = 8 + len(gates)
+        gates.append((op, wmap[a], wmap[b]))
+        wmap[out] = w
+
+    outs = [wmap[f"S{i}"] for i in range(8)]
+    total_n = 8 + len(gates)
+    gd_w = [0] * total_n
+    ad_w = [0] * total_n
+    cnt = {"AND": 0, "XOR": 0, "XNOR": 0}
+    for k, (op, a, b) in enumerate(gates):
+        w = 8 + k
+        assert 0 <= a < w and 0 <= b < w
+        cnt[op] += 1
+        gd_w[w] = max(gd_w[a], gd_w[b]) + 1
+        ad_w[w] = max(ad_w[a], ad_w[b]) + (1 if op == "AND" else 0)
+    gd = max(gd_w[o] for o in outs)
+    ad = max(ad_w[o] for o in outs)
+
+    for x in range(256):
+        vals = [(x >> (7 - i)) & 1 for i in range(8)]
+        for op, a, b in gates:
+            if op == "XOR":
+                vals.append(vals[a] ^ vals[b])
+            elif op == "XNOR":
+                vals.append(1 ^ vals[a] ^ vals[b])
+            else:
+                vals.append(vals[a] & vals[b])
+        y = sum(vals[outs[i]] << (7 - i) for i in range(8))
+        exp = aes_sbox_ref(x)
+        assert y == exp, f"{path}: mismatch at x=0x{x:02x}: got 0x{y:02x}, expected 0x{exp:02x}"
+
+    print(
+        f"[PASS] {os.path.basename(path):44s} | A={cnt['AND']:2d} AD={ad} G={len(gates):3d} GD={gd:2d} "
+        f"XX={cnt['XOR']+cnt['XNOR']:3d} (X={cnt['XOR']:3d}, XN={cnt['XNOR']:2d}) | 256/256 EXACT"
+    )
+
+
 if __name__ == "__main__":
     audit_gf4_identity()
     for lean_f in ("AesSboxMc.lean", "Witness29.lean", "Witness30Depth4.lean"):
         audit_lean_witness(lean_f)
+    for lean_slp in (
+        "WitnessA28G127.lean",
+        "WitnessA28D4G132.lean",
+        "WitnessA35D3GD14.lean",
+        "WitnessA35D3G140GD25.lean",
+    ):
+        audit_lean_slp_witness(lean_slp)
     for stem in ("aes_sbox_29_d5", "aes_sbox_30_d4"):
         bf = os.path.join("circuits", f"{stem}.bristol.txt")
         slp = os.path.join("circuits", f"{stem}.slp")
@@ -246,3 +355,6 @@ if __name__ == "__main__":
             audit_bristol_fashion(bf)
         if os.path.exists(slp):
             audit_slp(slp)
+    for fn in sorted(os.listdir("circuits")):
+        if fn.endswith(".circ.txt"):
+            audit_ncff(os.path.join("circuits", fn))

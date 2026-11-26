@@ -10,3 +10,4 @@ __pycache__/
 *.cnf
 *.model
 lns_runs/
+search/nist_cache/

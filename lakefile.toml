@@ -1,12 +1,36 @@
 name = "aes_sbox_mc"
-version = "0.1.0"
-defaultTargets = ["AesSboxMc", "Witness29", "Witness30Depth4"]
+version = "0.2.0"
+defaultTargets = [
+  "AesSboxMc",
+  "AesSboxSlp",
+  "Witness29",
+  "Witness30Depth4",
+  "WitnessA28G127",
+  "WitnessA28D4G132",
+  "WitnessA35D3GD14",
+  "WitnessA35D3G140GD25"
+]
 
 [[lean_lib]]
 name = "AesSboxMc"
+
+[[lean_lib]]
+name = "AesSboxSlp"
 
 [[lean_lib]]
 name = "Witness29"
 
 [[lean_lib]]
 name = "Witness30Depth4"
+
+[[lean_lib]]
+name = "WitnessA28G127"
+
+[[lean_lib]]
+name = "WitnessA28D4G132"
+
+[[lean_lib]]
+name = "WitnessA35D3GD14"
+
+[[lean_lib]]
+name = "WitnessA35D3G140GD25"
