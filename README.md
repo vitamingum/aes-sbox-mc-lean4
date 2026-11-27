@@ -3,7 +3,7 @@
 [![Verify](https://github.com/vitamingum/aes-sbox-mc-lean4/actions/workflows/verify.yml/badge.svg)](https://github.com/vitamingum/aes-sbox-mc-lean4/actions/workflows/verify.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Zero-Mathlib, **Lean 4 kernel-verified** (`leanprover/lean4:v4.36.0`, `decide +kernel`, zero `sorry`, zero `native_decide`) `{AND, XOR, XNOR}` (0-`NOT`) FIPS-197 Forward and Inverse AES S-box circuits advancing the Pareto frontier beyond **every circuit in NIST's full `usnistgov/Circuits` directories** (`aes-sbox/`: 111 circuits; `aes-invsbox/`: 103 circuits; pinned at commit [`12030e3`](https://github.com/usnistgov/Circuits/tree/12030e3/data/slp/aes), 2026-11-26), alongside our independent 5-AND non-bilinear `GF(2^2)` product-recycling circuits (`Witness29.lean`, `Witness30Depth4.lean`).
+Zero-Mathlib, **Lean 4 kernel-verified** (`leanprover/lean4:v4.36.0`, `decide +kernel`, zero `sorry`, zero `native_decide`, pure `[propext, Quot.sound]`, zero `Classical.choice`) `{AND, XOR, XNOR}` (0-`NOT`) FIPS-197 Forward and Inverse AES S-box circuits advancing the Pareto frontier — **not dominated by any circuit in NIST's full `usnistgov/Circuits` directories** (`aes-sbox/`: 111 circuits; `aes-invsbox/`: 103 circuits; pinned at commit [`12030e3`](https://github.com/usnistgov/Circuits/tree/12030e3/data/slp/aes), 2026-11-25 EST / `2026-11-26T04:05Z`), alongside our independent 5-AND non-bilinear `GF(2^2)` product-recycling circuits (`Witness29.lean`, `Witness30Depth4.lean`).
 
 ---
 
@@ -41,7 +41,7 @@ Additional verified nondominated Forward S-box NCFF circuits in `circuits/`:
 
 ## 2. Exact Lean 4 `#print axioms` Output & 60-Second Audit
 
-Zero `sorry`, zero `native_decide`, zero custom axioms, zero Mathlib downloads (`lean-toolchain` pinned to `leanprover/lean4:v4.36.0`):
+Zero `sorry`, zero `native_decide`, zero `Classical.choice`, zero custom axioms (pure `[propext, Quot.sound]`), zero Mathlib downloads (`lean-toolchain` pinned to `leanprover/lean4:v4.36.0`):
 
 ```bash
 lake build
@@ -53,20 +53,20 @@ info: AesSboxMc.lean:354:0: 'AesSboxMc.aesSbox_alg_eq_lut' depends on axioms: [p
 info: AesSboxMc.lean:355:0: 'AesSboxMc.bp32_stats' does not depend on any axioms
 info: AesSboxMc.lean:356:0: 'AesSboxMc.bp32_correct_lut' depends on axioms: [propext, Quot.sound]
 info: AesSboxMc.lean:357:0: 'AesSboxMc.bp32_correct_alg' depends on axioms: [propext, Quot.sound]
-info: AesSboxSlp.lean:346:0: 'AesSboxSlp.aesInvSbox_alg_eq_lut' depends on axioms: [propext, Quot.sound]
-info: AesSboxSlp.lean:347:0: 'AesSboxSlp.aesInvSbox_left_inv' depends on axioms: [propext, Quot.sound]
-info: AesSboxSlp.lean:348:0: 'AesSboxSlp.eval_eq_aesSboxLut_of_evalAll256' depends on axioms: [propext, Classical.choice, Quot.sound]
-info: AesSboxSlp.lean:349:0: 'AesSboxSlp.eval_eq_aesInvSboxLut_of_evalAll256' depends on axioms: [propext, Classical.choice, Quot.sound]
 info: Witness29.lean:65:0: 'aesSbox29_mc_le_29' depends on axioms: [propext, Quot.sound]
 info: Witness30Depth4.lean:66:0: 'aesSbox30Depth4_mc_le_30_depth_le_4' depends on axioms: [propext, Quot.sound]
-info: WitnessA28G127.lean:162:0: 'WitnessA28G127.aesSbox_a28_ad5_g127_gd23_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
-info: WitnessA35D3G166GD14.lean:201:0: 'WitnessA35D3G166GD14.aesSbox_a35_ad3_g166_gd14_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
-info: WitnessA35D3G180GD13.lean:215:0: 'WitnessA35D3G180GD13.aesSbox_a35_ad3_g180_gd13_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
-info: WitnessA35D3G140GD25.lean:175:0: 'WitnessA35D3G140GD25.aesSbox_a35_ad3_g140_gd25_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
-info: WitnessInvA35D3G171GD13.lean:206:0: 'WitnessInvA35D3G171GD13.aesInvSbox_a35_ad3_g171_gd13_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
-info: WitnessInvA35D3G147GD26.lean:182:0: 'WitnessInvA35D3G147GD26.aesInvSbox_a35_ad3_g147_gd26_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
-info: WitnessA28D4G174GD14.lean:211:0: 'WitnessA28D4G174GD14.aesSbox_a28_ad4_g174_gd14_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
-info: WitnessInvA28D4G186GD14.lean:223:0: 'WitnessInvA28D4G186GD14.aesInvSbox_a28_ad4_g186_gd14_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: AesSboxSlp.lean:358:0: 'AesSboxSlp.aesInvSbox_alg_eq_lut' depends on axioms: [propext, Quot.sound]
+info: AesSboxSlp.lean:359:0: 'AesSboxSlp.aesInvSbox_left_inv' depends on axioms: [propext, Quot.sound]
+info: AesSboxSlp.lean:360:0: 'AesSboxSlp.eval_eq_aesSboxLut_of_evalAll256' depends on axioms: [propext, Quot.sound]
+info: AesSboxSlp.lean:361:0: 'AesSboxSlp.eval_eq_aesInvSboxLut_of_evalAll256' depends on axioms: [propext, Quot.sound]
+info: WitnessA35D3G166GD14.lean:201:0: 'WitnessA35D3G166GD14.aesSbox_a35_ad3_g166_gd14_cert' depends on axioms: [propext, Quot.sound]
+info: WitnessA35D3G180GD13.lean:215:0: 'WitnessA35D3G180GD13.aesSbox_a35_ad3_g180_gd13_cert' depends on axioms: [propext, Quot.sound]
+info: WitnessA35D3G140GD25.lean:175:0: 'WitnessA35D3G140GD25.aesSbox_a35_ad3_g140_gd25_cert' depends on axioms: [propext, Quot.sound]
+info: WitnessA28G127.lean:162:0: 'WitnessA28G127.aesSbox_a28_ad5_g127_gd23_cert' depends on axioms: [propext, Quot.sound]
+info: WitnessA28D4G174GD14.lean:211:0: 'WitnessA28D4G174GD14.aesSbox_a28_ad4_g174_gd14_cert' depends on axioms: [propext, Quot.sound]
+info: WitnessInvA35D3G171GD13.lean:206:0: 'WitnessInvA35D3G171GD13.aesInvSbox_a35_ad3_g171_gd13_cert' depends on axioms: [propext, Quot.sound]
+info: WitnessInvA35D3G147GD26.lean:182:0: 'WitnessInvA35D3G147GD26.aesInvSbox_a35_ad3_g147_gd26_cert' depends on axioms: [propext, Quot.sound]
+info: WitnessInvA28D4G186GD14.lean:223:0: 'WitnessInvA28D4G186GD14.aesInvSbox_a28_ad4_g186_gd14_cert' depends on axioms: [propext, Quot.sound]
 Build completed successfully (37 jobs).
 ```
 

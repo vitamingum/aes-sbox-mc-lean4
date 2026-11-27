@@ -137,9 +137,12 @@ def SlpCircuit.eval (c : SlpCircuit) (x : BitVec 8) : BitVec 8 :=
 
 /-! ## 3. Bit-Parallel `BitVec 256` Kernel Evaluator & Verified Reflection Theorem -/
 
+private def allOnes256 : BitVec 256 :=
+  0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF#256
+
 private def evalOp256 : GateOp → BitVec 256 → BitVec 256 → BitVec 256
   | .xor,  a, b => a ^^^ b
-  | .xnor, a, b => ~~~(a ^^^ b)
+  | .xnor, a, b => (a ^^^ b) ^^^ allOnes256
   | .and,  a, b => a &&& b
 
 private def evalGatesRev256 : List SlpGate → List (BitVec 256) → Nat → List (BitVec 256)
@@ -193,9 +196,18 @@ def aesInvSboxTarget256 : List (BitVec 256) :=
     buildTargetBit256 aesInvSboxLut 3, buildTargetBit256 aesInvSboxLut 2,
     buildTargetBit256 aesInvSboxLut 1, buildTargetBit256 aesInvSboxLut 0 ]
 
+private theorem getLsbD_allOnes256 : ∀ i : Fin 256, allOnes256.getLsbD i.val = true := by
+  decide +kernel
+
 private theorem getLsbD_evalOp256 (op : GateOp) (a b : BitVec 256) {i : Nat} (hi : i < 256) :
     (evalOp256 op a b).getLsbD i = evalOp op (a.getLsbD i) (b.getLsbD i) := by
-  cases op <;> simp [evalOp256, evalOp, hi]
+  cases op with
+  | xor => exact BitVec.getLsbD_xor
+  | and => exact BitVec.getLsbD_and
+  | xnor =>
+    change ((a ^^^ b) ^^^ allOnes256).getLsbD i = !(xor (a.getLsbD i) (b.getLsbD i))
+    rw [BitVec.getLsbD_xor, BitVec.getLsbD_xor, getLsbD_allOnes256 ⟨i, hi⟩]
+    cases a.getLsbD i <;> cases b.getLsbD i <;> rfl
 
 private theorem getD_map_getLsbD (ws : List (BitVec 256)) (i k : Nat) :
     getD false (ws.map (fun v => v.getLsbD i)) k = (getD (0#256) ws k).getLsbD i := by
