@@ -11,12 +11,13 @@ Zero-Mathlib, **Lean 4 kernel-verified** (`leanprover/lean4:v4.36.0`, `decide +k
 
 Every circuit below was checked programmatically against **all 111 forward `aes-sbox/` and all 103 inverse `aes-invsbox/` files** at `usnistgov/Circuits@12030e3` via [`search/check_vs_nist_full.py`](search/check_vs_nist_full.py) (zero ties, zero dominated circuits). Each Lean 4 witness certifies all four metrics `(A, AD, G, GD)` plus `256/256` exact equivalence with both the FIPS-197 LUT and algebraic `GF(2^8)` inversion mod `0x11B` (`BitVec 256` kernel-verified reflection in `AesSboxSlp.lean`, ~1 s per witness).
 
-*Scope & Attribution:* All six circuits below are XOR/XNOR linear-layer re-optimizations (using our 16-core C++20 global Huffman-deadline RNBP synthesizer [`search/opt_linear_a28.cpp`](search/opt_linear_a28.cpp) and convex-window Destroy-and-Repair Linear-DAG SA-LNS + exact 2-exit MITM optimizer [`search/opt_dag_lns.cpp`](search/opt_dag_lns.cpp)) built over the 28-AND and 35-AND/AD=3 nonlinear AND skeletons contributed to NIST by Milad Nasr (@ Anthropic) and NIST's circuit complexity team. **The pure multiplicative-complexity frontiers (`≤ 27` ANDs at any depth, and `≤ 34` ANDs at AND-depth 3) remain open.**
+*Scope & Attribution:* All eight circuits below are XOR/XNOR linear-layer re-optimizations (using our 16-core C++20 global Huffman-deadline RNBP synthesizer [`search/opt_linear_a28.cpp`](search/opt_linear_a28.cpp) and convex-window Destroy-and-Repair Linear-DAG SA-LNS + exact 2-exit MITM optimizer [`search/opt_dag_lns.cpp`](search/opt_dag_lns.cpp)) built over the 28-AND and 35-AND/AD=3 nonlinear AND skeletons contributed to NIST by Milad Nasr (@ Anthropic) and NIST's circuit complexity team (including adapting NIST's `GD=14`-capable forward 28-AND skeleton to the inverse S-box). **The pure multiplicative-complexity frontiers (`≤ 27` ANDs at any depth, and `≤ 34` ANDs at AND-depth 3) remain open.**
 
 ### Inverse AES S-Box (`aes-invsbox/`, vs. all 103 NIST circuits @ `12030e3`)
 
 | Lean 4 Witness | `#AND` (*A*) | `AD` | `#Gates` (*G*) | `GD` | `XX` (*X* / *XN*) | Exact Status vs. Full NIST `aes-invsbox/` (`12030e3`) | Files |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- |
+| [`WitnessInvA28D4G186GD14.lean`](WitnessInvA28D4G186GD14.lean) | **28** | **4** | **186** | **14** | **158** (122 / 36) | **New directory-wide min `GD` at `A=28`** (`GD=14 < 15`; no `GD=14` exists in `aes-invsbox/` at `A=28`, neither AD=4 nor AD=5). Strictly dominates 4 NIST circuits including `aes-invsbox-a28-ad4-g202-gd15` (−16 gates, −1 depth). | [Lean 4](WitnessInvA28D4G186GD14.lean) · [NCFF](circuits/aes-invsbox-a28-ad4-g186-gd14-xx158-36.circ.txt) |
 | [`WitnessInvA35D3G171GD13.lean`](WitnessInvA35D3G171GD13.lean) | **35** | **3** | **171** | **13** | **136** (106 / 30) | **New directory-wide min `GD` at `A≤35, AD=3`** (`GD=13 < 14`; no `GD=13` exists in `aes-invsbox/` at `AD=3`). Strictly dominates `aes-invsbox-a35-ad3-g190-gd14` (−19 gates, −1 depth) and `g172-gd15` (−1 gate, −2 depth). | [Lean 4](WitnessInvA35D3G171GD13.lean) · [NCFF](circuits/aes-invsbox-a35-ad3-g171-gd13-xx136-30.circ.txt) |
 | [`WitnessInvA35D3G147GD26.lean`](WitnessInvA35D3G147GD26.lean) | **35** | **3** | **147** | **26** | **112** (87 / 25) | **New directory-wide min `G` at `A≤35, AD=3`** (`G=147 < 149`). Strictly dominates `aes-invsbox-a35-ad3-g149-gd26` (−2 gates at same `GD=26`). | [Lean 4](WitnessInvA35D3G147GD26.lean) · [NCFF](circuits/aes-invsbox-a35-ad3-g147-gd26-xx112-25.circ.txt) |
 
@@ -27,6 +28,7 @@ Additional verified nondominated Inverse S-box NCFF circuits in `circuits/`:
 
 | Lean 4 Witness | `#AND` (*A*) | `AD` | `#Gates` (*G*) | `GD` | `XX` (*X* / *XN*) | Exact Status vs. Full NIST `aes-sbox/` (`12030e3`) | Files |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- |
+| [`WitnessA28D4G174GD14.lean`](WitnessA28D4G174GD14.lean) | **28** | **4** | **174** | **14** | **146** (101 / 45) | **New directory-wide min `G` at `A=28, AD=4, GD=14`** (`G=174 < 176`). Strictly dominates 5 NIST circuits including `aes-sbox-a28-ad4-g176-gd14` (−2 gates at same `GD=14`). | [Lean 4](WitnessA28D4G174GD14.lean) · [NCFF](circuits/aes-sbox-a28-ad4-g174-gd14-xx146-45.circ.txt) |
 | [`WitnessA35D3G166GD14.lean`](WitnessA35D3G166GD14.lean) | **35** | **3** | **166** | **14** | **131** (92 / 39) | **Strictly dominates** NIST `aes-sbox-a35-ad3-g172-gd14` (−6 gates at same `GD=14`). | [Lean 4](WitnessA35D3G166GD14.lean) · [NCFF](circuits/aes-sbox-a35-ad3-g166-gd14-xx131-39.circ.txt) |
 | [`WitnessA35D3G180GD13.lean`](WitnessA35D3G180GD13.lean) | **35** | **3** | **180** | **13** | **145** (105 / 40) | **Strictly dominates** NIST `aes-sbox-a35-ad3-g183-gd13` (−3 gates at same `GD=13`). | [Lean 4](WitnessA35D3G180GD13.lean) · [NCFF](circuits/aes-sbox-a35-ad3-g180-gd13-xx145-40.circ.txt) |
 | [`WitnessA35D3G140GD25.lean`](WitnessA35D3G140GD25.lean) | **35** | **3** | **140** | **25** | **105** (70 / 35) | **Strictly dominates** NIST `aes-sbox-a35-ad3-g141-gd25` (−1 gate at same `GD=25`). | [Lean 4](WitnessA35D3G140GD25.lean) · [NCFF](circuits/aes-sbox-a35-ad3-g140-gd25-xx105-35.circ.txt) |
@@ -63,7 +65,9 @@ info: WitnessA35D3G180GD13.lean:215:0: 'WitnessA35D3G180GD13.aesSbox_a35_ad3_g18
 info: WitnessA35D3G140GD25.lean:175:0: 'WitnessA35D3G140GD25.aesSbox_a35_ad3_g140_gd25_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
 info: WitnessInvA35D3G171GD13.lean:206:0: 'WitnessInvA35D3G171GD13.aesInvSbox_a35_ad3_g171_gd13_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
 info: WitnessInvA35D3G147GD26.lean:182:0: 'WitnessInvA35D3G147GD26.aesInvSbox_a35_ad3_g147_gd26_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
-Build completed successfully (31 jobs).
+info: WitnessA28D4G174GD14.lean:211:0: 'WitnessA28D4G174GD14.aesSbox_a28_ad4_g174_gd14_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: WitnessInvA28D4G186GD14.lean:223:0: 'WitnessInvA28D4G186GD14.aesInvSbox_a28_ad4_g186_gd14_cert' depends on axioms: [propext, Classical.choice, Quot.sound]
+Build completed successfully (37 jobs).
 ```
 
 ### Independent Hostile Auditor (No Lean Required)

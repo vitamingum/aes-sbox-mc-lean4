@@ -371,8 +371,10 @@ if __name__ == "__main__":
         ("WitnessA35D3G180GD13.lean", False),
         ("WitnessA35D3G140GD25.lean", False),
         ("WitnessA28G127.lean", False),
+        ("WitnessA28D4G174GD14.lean", False),
         ("WitnessInvA35D3G171GD13.lean", True),
         ("WitnessInvA35D3G147GD26.lean", True),
+        ("WitnessInvA28D4G186GD14.lean", True),
     ):
         audit_lean_slp_witness(lean_slp, is_inv=is_inv)
     for stem in ("aes_sbox_29_d5", "aes_sbox_30_d4"):
